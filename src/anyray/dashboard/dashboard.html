@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>anyray — cluster terminal</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>
+<style>
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#f2f1ef;--bg-panel:#fafaf9;--bg-hover:#f5f5f4;
+  --border:#d4d4d3;--border-light:#e5e5e4;
+  --ink:#1a1a1a;--ink-dim:#737373;--ink-ghost:#a3a3a3;--ink-faint:#c5c5c5;
+  --dot-color:rgba(0,0,0,.06);
+  --mark:#111;--mark-dim:rgba(17,17,17,.08);
+  --status-on:#22c55e;--status-warn:#d97706;--status-off:#dc2626;
+  --radius:3px;
+}
+html{font-size:13px}
+body{
+  font-family:'IBM Plex Mono',monospace;
+  background:var(--bg);color:var(--ink);
+  min-height:100vh;line-height:1.6;
+  background-image:radial-gradient(circle,var(--dot-color) 1px,transparent 1px);
+  background-size:20px 20px;
+}
+
+/* ─── Top Bar ─── */
+.topbar{
+  position:sticky;top:0;z-index:100;
+  background:var(--bg);border-bottom:1px solid var(--border);
+  padding:0 32px;height:44px;
+  display:flex;align-items:center;justify-content:space-between;
+  backdrop-filter:blur(10px);
+  background-image:radial-gradient(circle,var(--dot-color) 1px,transparent 1px);
+  background-size:20px 20px;
+}
+.topbar-left{display:flex;align-items:center;gap:24px}
+.logo-text{
+  font-family:'JetBrains Mono',monospace;
+  font-weight:700;font-size:14px;
+  letter-spacing:2px;text-transform:uppercase;
+  color:var(--ink);
+}
+.logo-text span{color:var(--ink-ghost)}
+.topbar-right{display:flex;align-items:center;gap:16px;font-size:11px;color:var(--ink-dim)}
+.live-dot{width:6px;height:6px;border-radius:50%;background:var(--status-on);display:inline-block;margin-right:4px;animation:blink 2s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+
+/* ─── Nav ─── */
+.nav{display:flex;gap:0;margin-left:32px}
+.nav-tab{
+  padding:12px 16px;font-size:11px;
+  text-transform:uppercase;letter-spacing:1.5px;font-weight:500;
+  color:var(--ink-dim);cursor:pointer;
+  border-bottom:2px solid transparent;
+  transition:all .15s;
+  font-family:'IBM Plex Mono',monospace;
+}
+.nav-tab:hover{color:var(--ink)}
+.nav-tab.active{color:var(--ink);border-bottom-color:var(--ink)}
+
+/* ─── Layout ─── */
+.container{max-width:1200px;margin:0 auto;padding:32px}
+.section-label{
+  font-size:10px;text-transform:uppercase;letter-spacing:2px;
+  color:var(--ink-ghost);font-weight:500;margin-bottom:16px;
+  display:flex;align-items:center;gap:12px;
+}
+.section-label::after{content:'';flex:1;height:1px;background:var(--border-light)}
+
+/* ─── Metric Grid ─── */
+.metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:32px;overflow:hidden}
+.metric{background:var(--bg-panel);padding:20px}
+.metric-label{font-size:10px;text-transform:uppercase;letter-spacing:1.5px;color:var(--ink-ghost);margin-bottom:6px}
+.metric-value{font-family:'JetBrains Mono',monospace;font-size:24px;font-weight:700;letter-spacing:-1px;color:var(--ink)}
+.metric-sub{font-size:10px;color:var(--ink-dim);margin-top:2px}
+
+/* ─── Table ─── */
+.panel{border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;margin-bottom:24px;background:var(--bg-panel)}
+.panel-head{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:var(--bg)}
+.panel-title{font-size:10px;text-transform:uppercase;letter-spacing:1.5px;color:var(--ink-dim);font-weight:600}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;padding:8px 16px;font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--ink-ghost);font-weight:500;border-bottom:1px solid var(--border-light);background:var(--bg)}
+td{padding:10px 16px;font-size:12px;border-bottom:1px solid var(--border-light);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:var(--bg-hover)}
+
+/* ─── Status ─── */
+.st{display:inline-flex;align-items:center;gap:5px;font-size:11px}
+.st::before{content:'';width:6px;height:6px;border-radius:50%}
+.st-on::before{background:var(--status-on)}
+.st-off::before{background:var(--ink-faint)}
+.st-warn::before{background:var(--status-warn);animation:blink 1.5s infinite}
+.st-err::before{background:var(--status-off)}
+
+/* ─── Tags ─── */
+.tag{display:inline-block;padding:1px 6px;border:1px solid var(--border);border-radius:2px;font-size:10px;letter-spacing:.5px;text-transform:uppercase;color:var(--ink-dim)}
+.tag-ka{border-color:var(--ink-dim);color:var(--ink)}
+
+/* ─── Buttons ─── */
+.btn{
+  font-family:'IBM Plex Mono',monospace;
+  padding:6px 12px;font-size:10px;text-transform:uppercase;letter-spacing:1px;font-weight:500;
+  border:1px solid var(--border);border-radius:var(--radius);
+  background:transparent;color:var(--ink-dim);cursor:pointer;transition:all .15s;
+}
+.btn:hover{border-color:var(--ink);color:var(--ink)}
+.btn-fill{background:var(--ink);color:var(--bg-panel);border-color:var(--ink)}
+.btn-fill:hover{background:#333}
+.btn-x{border-color:var(--status-off);color:var(--status-off)}
+.btn-x:hover{background:rgba(220,38,38,.06)}
+.btn-sm{padding:4px 8px;font-size:9px}
+
+/* ─── Modal ─── */
+.modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.15);z-index:200;align-items:center;justify-content:center;backdrop-filter:blur(2px)}
+.modal-bg.open{display:flex}
+.modal{background:var(--bg-panel);border:1px solid var(--border);border-radius:4px;width:460px;max-width:92vw;max-height:85vh;overflow-y:auto}
+.modal-top{padding:16px;border-bottom:1px solid var(--border);font-size:11px;text-transform:uppercase;letter-spacing:1.5px;font-weight:600}
+.modal-body{padding:16px}
+.fg{margin-bottom:14px}
+.fg label{display:block;font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--ink-ghost);margin-bottom:4px}
+.fg input,.fg select{
+  width:100%;padding:8px 10px;
+  font-family:'IBM Plex Mono',monospace;font-size:12px;
+  border:1px solid var(--border);border-radius:var(--radius);
+  background:var(--bg);color:var(--ink);outline:none;
+  transition:border .15s;
+}
+.fg input:focus{border-color:var(--ink)}
+.fg-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fg-check{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--ink-dim)}
+.fg-check input{width:14px;height:14px;accent-color:var(--ink)}
+.modal-foot{padding:12px 16px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;background:var(--bg)}
+
+/* ─── Pages ─── */
+.page{display:none}
+.page.on{display:block;animation:up .2s ease}
+@keyframes up{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+.empty{text-align:center;padding:40px 16px;color:var(--ink-ghost);font-size:11px;text-transform:uppercase;letter-spacing:1px}
+
+.term-modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:300;align-items:center;justify-content:center}
+.term-modal-bg.open{display:flex}
+.term-modal{background:#1a1a1a;border:1px solid #333;border-radius:4px;width:820px;max-width:95vw;height:520px;max-height:85vh;display:flex;flex-direction:column}
+.term-head{padding:8px 14px;border-bottom:1px solid #333;display:flex;align-items:center;justify-content:space-between;font-size:10px;text-transform:uppercase;letter-spacing:1.5px;color:#888;font-family:'IBM Plex Mono',monospace}
+.term-close{cursor:pointer;color:#666;font-size:16px;line-height:1}
+.term-close:hover{color:#fff}
+#terminal-container{flex:1;padding:4px}
+.act-btn{display:inline-block;padding:2px 6px;border:1px solid var(--border);border-radius:2px;font-size:9px;letter-spacing:.5px;text-transform:uppercase;color:var(--ink-dim);cursor:pointer;transition:all .15s;font-family:'IBM Plex Mono',monospace;background:transparent;margin-right:3px}
+.act-btn:hover{border-color:var(--ink);color:var(--ink)}
+.act-btn.disabled{opacity:.35;cursor:default;pointer-events:none}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-left">
+    <div class="logo-text">anyray<span>.ctrl</span></div>
+    <div class="nav">
+      <div class="nav-tab active" data-p="overview">overview</div>
+      <div class="nav-tab" data-p="providers">providers</div>
+      <div class="nav-tab" data-p="nodes">nodes</div>
+      <div class="nav-tab" data-p="services">services</div>
+      <div class="nav-tab" data-p="jobs">jobs</div>
+      <div class="nav-tab" data-p="wallet">wallet</div>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <span><span class="live-dot" id="ray-dot"></span><span id="ray-label">ray: connecting</span></span>
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- ═══ OVERVIEW ═══ -->
+  <div class="page on" id="p-overview">
+    <div class="section-label">cluster status</div>
+    <div class="metrics" id="ov-metrics"></div>
+    <div class="section-label">providers</div>
+    <div class="panel">
+      <table><thead><tr><th>name</th><th>gpu types</th><th>balance</th><th>status</th></tr></thead>
+      <tbody id="ov-providers"></tbody></table>
+    </div>
+  </div>
+
+  <!-- ═══ PROVIDERS ═══ -->
+  <div class="page" id="p-providers">
+    <div class="section-label">registered providers</div>
+    <div id="pv-list"></div>
+  </div>
+
+  <!-- ═══ NODES ═══ -->
+  <div class="page" id="p-nodes">
+    <div class="section-label">node inventory</div>
+    <div class="panel">
+      <div class="panel-head"><span class="panel-title">managed nodes</span><button class="btn btn-fill btn-sm" onclick="openM('m-node')">+ add node</button></div>
+      <table><thead><tr><th>origin</th><th>gpu</th><th>status</th><th>uptime</th><th>cost</th><th>ip</th><th>access</th><th></th></tr></thead>
+      <tbody id="t-nodes"></tbody></table>
+    </div>
+  </div>
+
+  <!-- terminal modal -->
+  <div class="term-modal-bg" id="m-term">
+    <div class="term-modal">
+      <div class="term-head"><span id="term-title">terminal</span><span class="term-close" onclick="closeTerm()">×</span></div>
+      <div id="terminal-container"></div>
+    </div>
+  </div>
+
+  <!-- ═══ SERVICES ═══ -->
+  <div class="page" id="p-services">
+    <div class="section-label">serve deployments</div>
+    <div class="panel">
+      <div class="panel-head"><span class="panel-title">active deployments</span><button class="btn btn-fill btn-sm" onclick="openM('m-deploy')">+ deploy</button></div>
+      <table><thead><tr><th>name</th><th>replicas</th><th>current</th><th>mode</th><th>image</th><th></th></tr></thead>
+      <tbody id="t-services"></tbody></table>
+    </div>
+  </div>
+
+  <!-- ═══ JOBS ═══ -->
+  <div class="page" id="p-jobs">
+    <div class="section-label">task queue</div>
+    <div class="panel">
+      <div class="panel-head"><span class="panel-title">submitted jobs</span><button class="btn btn-fill btn-sm" onclick="openM('m-job')">+ submit job</button></div>
+      <table><thead><tr><th>id</th><th>name</th><th>status</th><th>gpu</th><th>interactive</th><th>submitted</th><th></th></tr></thead>
+      <tbody id="t-jobs"></tbody></table>
+    </div>
+  </div>
+
+  <!-- ═══ WALLET ═══ -->
+  <div class="page" id="p-wallet">
+    <div class="section-label">budget & spend</div>
+    <div class="metrics" id="w-metrics"></div>
+    <div class="section-label">provider breakdown</div>
+    <div class="panel">
+      <table><thead><tr><th>provider</th><th>balance</th><th>spent today</th></tr></thead>
+      <tbody id="t-wallet"></tbody></table>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ MODALS ═══ -->
+
+<div class="modal-bg" id="m-job">
+  <div class="modal">
+    <div class="modal-top">submit job</div>
+    <div class="modal-body">
+      <div class="fg"><label>name</label><input id="j-name" placeholder="train-resnet-50"></div>
+      <div class="fg"><label>entrypoint</label><input id="j-entry" placeholder="python train.py --epochs 10"></div>
+      <div class="fg-row">
+        <div class="fg"><label>platform image</label><input id="j-pimg" placeholder="image-pytorch-2.1.0-cuda12.1"></div>
+        <div class="fg"><label>docker image</label><input id="j-dimg" placeholder="registry/train:latest"></div>
+      </div>
+      <div class="fg-row">
+        <div class="fg"><label>gpus</label><input id="j-gpu" type="number" value="1" min="0"></div>
+        <div class="fg"><label>gpu type</label><input id="j-gtype" placeholder="A100"></div>
+      </div>
+      <div class="fg"><div class="fg-check"><input type="checkbox" id="j-inter"><label for="j-inter">interactive mode</label></div></div>
+    </div>
+    <div class="modal-foot"><button class="btn" onclick="closeM('m-job')">cancel</button><button class="btn btn-fill" onclick="doSubmitJob()">submit</button></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="m-deploy">
+  <div class="modal">
+    <div class="modal-top">deploy service</div>
+    <div class="modal-body">
+      <div class="fg"><label>name</label><input id="d-name" placeholder="llm-endpoint"></div>
+      <div class="fg"><label>import path</label><input id="d-path" placeholder="my_model:LLMDeployment"></div>
+      <div class="fg-row">
+        <div class="fg"><label>platform image</label><input id="d-pimg" placeholder=""></div>
+        <div class="fg"><label>docker image</label><input id="d-dimg" placeholder=""></div>
+      </div>
+      <div class="fg-row">
+        <div class="fg"><label>min replicas</label><input id="d-min" type="number" value="0" min="0"></div>
+        <div class="fg"><label>max replicas</label><input id="d-max" type="number" value="8" min="1"></div>
+      </div>
+      <div class="fg-row">
+        <div class="fg"><label>gpu / replica</label><input id="d-gpu" type="number" value="1" min="0"></div>
+        <div class="fg"><label>gpu type</label><input id="d-gtype" placeholder=""></div>
+      </div>
+      <div class="fg"><div class="fg-check"><input type="checkbox" id="d-ka"><label for="d-ka">keepalive</label></div></div>
+    </div>
+    <div class="modal-foot"><button class="btn" onclick="closeM('m-deploy')">cancel</button><button class="btn btn-fill" onclick="doDeploy()">deploy</button></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="m-node">
+  <div class="modal">
+    <div class="modal-top">add static node</div>
+    <div class="modal-body">
+      <div class="fg"><label>host ip</label><input id="n-host" placeholder="192.168.1.100"></div>
+      <div class="fg-row">
+        <div class="fg"><label>gpu model</label><input id="n-gpu" value="unknown"></div>
+        <div class="fg"><label>gpu count</label><input id="n-cnt" type="number" value="1" min="1"></div>
+      </div>
+      <div class="fg"><div class="fg-check"><input type="checkbox" id="n-ka"><label for="n-ka">keepalive</label></div></div>
+    </div>
+    <div class="modal-foot"><button class="btn" onclick="closeM('m-node')">cancel</button><button class="btn btn-fill" onclick="doAddNode()">add</button></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="m-rent">
+  <div class="modal">
+    <div class="modal-top">rent instance</div>
+    <div class="modal-body">
+      <div class="fg"><label>provider</label><input id="r-prov" readonly></div>
+      <div class="fg"><label>gpu spec</label><select id="r-spec"></select></div>
+      <div class="fg-row">
+        <div class="fg"><label>gpu count</label><input id="r-cnt" type="number" value="1" min="1"></div>
+        <div class="fg"><label>image</label><select id="r-img"></select></div>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="btn" onclick="closeM('m-rent')">cancel</button><button class="btn btn-fill" onclick="doRent()">rent</button></div>
+  </div>
+</div>
+
+<script>
+const A='/api/v1';
+let key=localStorage.getItem('anyray_key')||'';
+function H(){const h={'Content-Type':'application/json'};if(key)h['X-API-Key']=key;return h}
+
+async function q(path,o={}){
+  const r=await fetch(A+path,{headers:H(),...o});
+  if(r.status===401){
+    const k=prompt('anyray api key:');
+    if(k){key=k;localStorage.setItem('anyray_key',k);return q(path,o)}
+    return null;
+  }
+  return r.json();
+}
+
+// nav
+document.querySelectorAll('.nav-tab').forEach(t=>{
+  t.onclick=()=>{
+    document.querySelectorAll('.nav-tab').forEach(n=>n.classList.remove('active'));
+    document.querySelectorAll('.page').forEach(p=>p.classList.remove('on'));
+    t.classList.add('active');
+    document.getElementById('p-'+t.dataset.p).classList.add('on');
+    refresh();
+  };
+});
+
+// modals
+function openM(id){document.getElementById(id).classList.add('open')}
+function closeM(id){document.getElementById(id).classList.remove('open')}
+document.querySelectorAll('.modal-bg').forEach(m=>{m.onclick=e=>{if(e.target===m)m.classList.remove('open')}});
+
+// metric builder
+function mc(label,value,sub){return `<div class="metric"><div class="metric-label">${label}</div><div class="metric-value">${value}</div>${sub?`<div class="metric-sub">${sub}</div>`:''}</div>`}
+
+function st(status){
+  const c=status==='running'?'st-on':status==='stopped'?'st-off':status==='creating'?'st-warn':'st-err';
+  return `<span class="st ${c}">${status}</span>`;
+}
+
+// ─── overview ───
+async function loadOV(){
+  const [ov,w]=await Promise.all([q('/overview'),q('/wallet')]);
+  if(!ov)return;
+  document.getElementById('ov-metrics').innerHTML=[
+    mc('nodes',ov.total_nodes,ov.keepalive_nodes+' keepalive'),
+    mc('deploys',ov.active_deployments,''),
+    mc('jobs',ov.running_jobs+'/'+ov.total_jobs,'running / total'),
+    mc('daily spend',w?'¥'+w.daily_spending.toFixed(1):'—',''),
+    mc('ray',ov.ray_status==='connected'?'online':'offline',ov.ray_dashboard||''),
+  ].join('');
+  const dot=document.getElementById('ray-dot'),lbl=document.getElementById('ray-label');
+  if(ov.ray_status==='connected'){dot.style.background='var(--status-on)';lbl.textContent='ray: online'}
+  else{dot.style.background='var(--ink-faint)';lbl.textContent='ray: offline'}
+
+  const pv=await q('/providers');
+  const tb=document.getElementById('ov-providers');
+  if(!pv||!pv.providers.length){tb.innerHTML='<tr><td colspan="4" class="empty">no providers</td></tr>';return}
+  tb.innerHTML=pv.providers.map(p=>`<tr>
+    <td>${p.name}</td>
+    <td style="color:var(--ink-dim)">${(p.gpu_specs||[]).map(g=>g.name).join(', ')||'—'}</td>
+    <td>${p.balance!==undefined?'¥'+p.balance.toFixed(2):'—'}</td>
+    <td><span class="st st-on">active</span></td>
+  </tr>`).join('');
+}
+
+// ─── nodes ───
+function fmtUptime(h){
+  if(h<1)return Math.round(h*60)+'m';
+  const hrs=Math.floor(h),mins=Math.round((h-hrs)*60);
+  return hrs+'h'+(mins>0?' '+mins+'m':'');
+}
+function copyText(text,el){
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(()=>{el.textContent='copied';setTimeout(()=>el.textContent='ssh',1500)});
+  }else{
+    window.prompt('SSH command (Ctrl+C to copy):',text);
+  }
+}
+async function loadNodes(){
+  const d=await q('/nodes');
+  const tb=document.getElementById('t-nodes');
+  if(!d||!d.nodes.length){tb.innerHTML='<tr><td colspan="8" class="empty">no nodes</td></tr>';return}
+  renderNodes(d);
+}
+function renderNodes(d){
+  const tb=document.getElementById('t-nodes');
+  const rows=[];
+  for(const n of d.nodes){
+    const origin=n.origin==='rented'?'<span class="tag">rented</span>':'<span class="tag tag-ka">static</span>';
+    const host=n.ssh_host||'';
+    const sshCmd=host?`ssh ${n.ssh_user||'root'}@${host} -p ${n.ssh_port||22}`:'';
+    const pwd=n.ssh_password||'';
+    const fullCopy=sshCmd+(pwd?`\npassword: ${pwd}`:'');
+    const sshTitle=sshCmd+(pwd?` | pwd: ${pwd}`:'');
+    const sshBtn=sshCmd?`<span class="act-btn" onclick="copyText(\`${fullCopy.replace(/`/g,'\\`')}\`,this)" title="${sshTitle.replace(/"/g,'&quot;')}">ssh</span>`:'';
+    const shellBtn=host?`<span class="act-btn" onclick="openTerm('${n.id}')">shell</span>`:'<span class="act-btn disabled">shell</span>';
+    const jpUrl=n.jupyter_port&&host?`http://${host}:${n.jupyter_port}`:'';
+    const jpId='jp-'+n.id.replace(/[^a-zA-Z0-9]/g,'');
+    const jpBtn=jpUrl?`<a class="act-btn disabled" id="${jpId}" target="_blank">jupyter</a>`:'';
+    const killBtn=n.origin==='rented'?`<button class="btn btn-sm btn-x" onclick="doTermNode('${n.id}')">terminate</button>`:'';
+    rows.push(`<tr>
+      <td>${origin}</td>
+      <td>${n.gpu} ×${n.gpu_count}</td>
+      <td>${st(n.status)}</td>
+      <td style="font-size:11px">${fmtUptime(n.uptime_h)}</td>
+      <td style="font-size:11px">${n.origin==='rented'?'¥'+n.cost_incurred.toFixed(2):'—'}</td>
+      <td style="font-size:11px;color:var(--ink-dim)">${host||'—'}:${n.ssh_port||''}</td>
+      <td>${sshBtn}${shellBtn}${jpBtn}</td>
+      <td>${killBtn}</td>
+    </tr>`);
+    if(jpUrl){setTimeout(()=>probeJupyter(jpId,jpUrl),100);}
+  }
+  tb.innerHTML=rows.join('');
+}
+async function probeJupyter(elId,url){
+  try{
+    const r=await fetch(url,{mode:'no-cors',signal:AbortSignal.timeout(3000)});
+    const el=document.getElementById(elId);
+    if(el){el.classList.remove('disabled');el.href=url;}
+  }catch(e){}
+}
+async function doTermNode(id){
+  if(!confirm('Terminate node "'+id+'"?'))return;
+  await fetch(`${A}/nodes/${encodeURIComponent(id)}`,{method:'DELETE',headers:H()});
+  refreshNodes();
+}
+
+// ─── webshell ───
+let _term=null,_termWs=null;
+function openTerm(nodeId){
+  document.getElementById('term-title').textContent='terminal — '+nodeId.substring(0,24);
+  document.getElementById('m-term').classList.add('open');
+  const container=document.getElementById('terminal-container');
+  container.innerHTML='';
+  _term=new Terminal({fontFamily:'JetBrains Mono,monospace',fontSize:13,theme:{background:'#1a1a1a',foreground:'#d4d4d4'}});
+  const fit=new FitAddon.FitAddon();
+  _term.loadAddon(fit);
+  _term.open(container);
+  fit.fit();
+  const proto=location.protocol==='https:'?'wss:':'ws:';
+  const wsHost=location.hostname==='0.0.0.0'?'127.0.0.1:'+location.port:location.host;
+  _termWs=new WebSocket(`${proto}//${wsHost}/api/v1/terminal/${encodeURIComponent(nodeId)}`);
+  _termWs.onmessage=e=>_term.write(e.data);
+  _termWs.onerror=()=>_term.write('\r\n\x1b[31mWebSocket error\x1b[0m\r\n');
+  _termWs.onclose=()=>_term.write('\r\n\x1b[33mConnection closed\x1b[0m\r\n');
+  _term.onData(data=>{if(_termWs&&_termWs.readyState===1)_termWs.send(data)});
+}
+function closeTerm(){
+  document.getElementById('m-term').classList.remove('open');
+  if(_termWs){_termWs.close();_termWs=null;}
+  if(_term){_term.dispose();_term=null;}
+}
+
+// ─── services ───
+async function loadSvc(){
+  const d=await q('/deployments');const tb=document.getElementById('t-services');
+  if(!d||!d.deployments.length){tb.innerHTML='<tr><td colspan="6" class="empty">no deployments</td></tr>';return}
+  tb.innerHTML=d.deployments.map(s=>{
+    const mode=s.keepalive?'<span class="tag tag-ka">keepalive</span>':s.scale_to_zero?'<span class="tag">s2z</span>':'auto';
+    return `<tr>
+      <td>${s.name}</td><td>${s.replicas}</td><td>${s.current_replicas}</td>
+      <td>${mode}</td>
+      <td style="color:var(--ink-dim);font-size:11px;max-width:180px;overflow:hidden;text-overflow:ellipsis">${s.docker_image||s.platform_image||'—'}</td>
+      <td><button class="btn btn-sm btn-x" onclick="doUndeploy('${s.name}')">×</button></td>
+    </tr>`;
+  }).join('');
+}
+
+// ─── jobs ───
+async function loadJobs(){
+  const d=await q('/jobs');const tb=document.getElementById('t-jobs');
+  if(!d||!d.jobs.length){tb.innerHTML='<tr><td colspan="7" class="empty">no jobs</td></tr>';return}
+  tb.innerHTML=d.jobs.map(j=>`<tr>
+    <td style="color:var(--ink-dim);font-size:11px">${j.job_id.substring(0,14)}…</td>
+    <td>${j.name}</td><td>${st(j.status)}</td><td>${j.gpus}</td>
+    <td>${j.interactive?'✓':'—'}</td>
+    <td style="font-size:10px;color:var(--ink-ghost)">${new Date(j.submitted_at).toLocaleString()}</td>
+    <td>${j.status==='running'?`<button class="btn btn-sm btn-x" onclick="doCancel('${j.job_id}')">cancel</button>`:''}</td>
+  </tr>`).join('');
+}
+
+// ─── wallet ───
+async function loadWallet(){
+  const d=await q('/wallet');if(!d)return;
+  document.getElementById('w-metrics').innerHTML=[
+    mc('daily',`¥${d.daily_spending.toFixed(2)}`,''),
+    mc('total',`¥${d.total_spending.toFixed(2)}`,''),
+  ].join('');
+  const tb=document.getElementById('t-wallet');
+  const e=Object.entries(d.balances||{});
+  if(!e.length){tb.innerHTML='<tr><td colspan="3" class="empty">no data</td></tr>';return}
+  const bp=d.spending_by_provider||{};
+  tb.innerHTML=e.map(([n,b])=>`<tr><td>${n}</td><td>¥${b.toFixed(2)}</td><td>¥${(bp[n]||0).toFixed(2)}</td></tr>`).join('');
+}
+
+// ─── actions ───
+async function doSubmitJob(){
+  await q('/jobs',{method:'POST',body:JSON.stringify({
+    name:document.getElementById('j-name').value,entrypoint:document.getElementById('j-entry').value,
+    platform_image_id:document.getElementById('j-pimg').value,docker_image:document.getElementById('j-dimg').value,
+    num_gpus:+document.getElementById('j-gpu').value||1,gpu_type:document.getElementById('j-gtype').value,
+    interactive:document.getElementById('j-inter').checked,
+  })});closeM('m-job');loadJobs();
+}
+async function doDeploy(){
+  await q('/deployments',{method:'POST',body:JSON.stringify({
+    name:document.getElementById('d-name').value,import_path:document.getElementById('d-path').value,
+    platform_image_id:document.getElementById('d-pimg').value,docker_image:document.getElementById('d-dimg').value,
+    min_replicas:+document.getElementById('d-min').value||0,max_replicas:+document.getElementById('d-max').value||8,
+    gpu_per_replica:+document.getElementById('d-gpu').value||1,gpu_type:document.getElementById('d-gtype').value,
+    keepalive:document.getElementById('d-ka').checked,
+  })});closeM('m-deploy');loadSvc();
+}
+async function doUndeploy(n){if(!confirm('delete "'+n+'"?'))return;await fetch(`${A}/deployments/${n}`,{method:'DELETE',headers:H()});loadSvc()}
+async function doCancel(id){if(!confirm('cancel "'+id+'"?'))return;await fetch(`${A}/jobs/${id}`,{method:'DELETE',headers:H()});loadJobs()}
+function doAddNode(){alert('use cli: anyray node add '+document.getElementById('n-host').value);closeM('m-node')}
+
+// ─── providers ───
+async function loadProviders(){
+  const d=await q('/providers');
+  const el=document.getElementById('pv-list');
+  if(!d||!d.providers.length){el.innerHTML='<div class="empty">no providers registered</div>';return}
+  let html='';
+  for(const p of d.providers){
+    const isStatic=p.name==='static';
+    const avail=p.gpu_availability||{};
+    const gpus=(p.gpu_specs||[]).map(g=>{
+      const status=avail[g.spec_id]||'Normal';
+      const sold=status!=='Normal';
+      const cls=sold?'style="opacity:.45"':'';
+      const stHtml=sold?'<span class="st st-off">sold out</span>':'<span class="st st-on">available</span>';
+      return `<tr ${cls}><td>${g.name}</td><td>${g.vram_gb} GB</td><td>${g.spec_id}</td><td>¥${(g.hourly_cost||0).toFixed(2)}/h</td><td>${stHtml}</td></tr>`;
+    }).join('')||'<tr><td colspan="5" class="empty">no gpu specs</td></tr>';
+    const imgs=(p.images||[]).map(i=>`<tr><td>${i.name}</td><td style="color:var(--ink-dim)">${i.framework||'—'}</td><td style="color:var(--ink-dim)">${i.cuda_version||'—'}</td><td style="font-size:10px;color:var(--ink-ghost)">${i.image_id.substring(0,20)}…</td></tr>`).join('')||'<tr><td colspan="4" class="empty">no images</td></tr>';
+    html+=`<div class="panel" style="margin-bottom:16px">
+      <div class="panel-head">
+        <span class="panel-title">${p.name} ${p.balance!==undefined?'<span style="color:var(--ink-dim);font-weight:400;text-transform:none;letter-spacing:0"> — ¥'+p.balance.toFixed(2)+'</span>':''}</span>
+        <span style="display:flex;gap:6px">
+          ${!isStatic?`<button class="btn btn-sm btn-fill" onclick="openRentModal('${p.name}')">rent instance</button>`:''}
+          ${!isStatic?`<button class="btn btn-sm btn-x" onclick="doRemoveProvider('${p.name}')">remove</button>`:''}
+        </span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--border)">
+        <div style="border-right:1px solid var(--border)">
+          <div style="padding:8px 16px;font-size:9px;text-transform:uppercase;letter-spacing:1.5px;color:var(--ink-ghost);border-bottom:1px solid var(--border-light)">gpu specifications</div>
+          <table><thead><tr><th>name</th><th>vram</th><th>spec id</th><th>cost</th><th>status</th></tr></thead><tbody>${gpus}</tbody></table>
+        </div>
+        <div>
+          <div style="padding:8px 16px;font-size:9px;text-transform:uppercase;letter-spacing:1.5px;color:var(--ink-ghost);border-bottom:1px solid var(--border-light)">platform images</div>
+          <table><thead><tr><th>name</th><th>framework</th><th>cuda</th><th>id</th></tr></thead><tbody>${imgs}</tbody></table>
+        </div>
+      </div>
+    </div>`;
+  }
+  el.innerHTML=html;
+}
+
+async function openRentModal(prov){
+  document.getElementById('r-prov').value=prov;
+  const d=await q('/providers');
+  const provData=(d?.providers||[]).find(p=>p.name===prov);
+  const avail=provData?.gpu_availability||{};
+  const specs=provData?.gpu_specs||[];
+  const imgs=provData?.images||[];
+  const sel=document.getElementById('r-spec');
+  sel.innerHTML=specs.map(g=>{
+    const status=avail[g.spec_id]||'Normal';
+    const sold=status!=='Normal';
+    const label=`${g.name} (${g.vram_gb}GB) ¥${(g.hourly_cost||0).toFixed(2)}/h${sold?' [售罄]':''}`;
+    return `<option value='${JSON.stringify(g)}' ${sold?'disabled':''}>${label}</option>`;
+  }).join('')||'<option>no specs</option>';
+  const iSel=document.getElementById('r-img');
+  iSel.innerHTML='<option value="">default</option>'+imgs.map(i=>`<option value="${i.image_id}">${i.name}</option>`).join('');
+  openM('m-rent');
+}
+
+async function doRent(){
+  const btn=document.querySelector('#m-rent .btn-fill');
+  const origText=btn.textContent;
+  btn.textContent='creating...';btn.disabled=true;btn.style.opacity='.5';
+  try{
+    const prov=document.getElementById('r-prov').value;
+    let spec;try{spec=JSON.parse(document.getElementById('r-spec').value)}catch(e){spec={}}
+    const r=await q(`/providers/${prov}/instances`,{method:'POST',body:JSON.stringify({
+      gpu_name:spec.name||'',vram_gb:spec.vram_gb||0,spec_id:spec.spec_id||'',
+      hourly_cost:spec.hourly_cost||0,gpu_count:+document.getElementById('r-cnt').value||1,
+      platform_image_id:document.getElementById('r-img').value,
+    })});
+    closeM('m-rent');
+    if(r&&r.status==='created'){
+      alert(`Instance created: ${r.instance_id}\nSSH: ssh ${r.ssh_user||'root'}@${r.external_ip||r.internal_ip||'pending'} -p ${r.ssh_port||22}\nPassword: ${r.ssh_password||'N/A'}`);
+      document.querySelector('[data-p="nodes"]').click();
+    }
+    loadProviders();
+  }finally{
+    btn.textContent=origText;btn.disabled=false;btn.style.opacity='';
+  }
+}
+
+async function doRemoveProvider(n){
+  if(!confirm('remove provider "'+n+'"?'))return;
+  await fetch(`${A}/providers/${n}`,{method:'DELETE',headers:H()});
+  loadProviders();
+}
+
+// ─── refresh ───
+let _nodesPollTimer=null;
+async function refresh(){
+  const p=document.querySelector('.page.on')?.id;
+  if(p==='p-overview')await loadOV();
+  else if(p==='p-providers')await loadProviders();
+  else if(p==='p-nodes')await refreshNodes();
+  else if(p==='p-services')await loadSvc();
+  else if(p==='p-jobs')await loadJobs();
+  else if(p==='p-wallet')await loadWallet();
+}
+async function refreshNodes(){
+  stopNodesPoll();
+  const d=await q('/nodes');const tb=document.getElementById('t-nodes');
+  if(!d||!d.nodes.length){tb.innerHTML='<tr><td colspan="8" class="empty">no nodes</td></tr>';return}
+  renderNodes(d);
+  const hasPending=d.nodes.some(n=>n.status!=='running');
+  if(hasPending) _nodesPollTimer=setTimeout(refreshNodes,5000);
+}
+function stopNodesPoll(){if(_nodesPollTimer){clearTimeout(_nodesPollTimer);_nodesPollTimer=null;}}
+refresh();
+</script>
+</body>
+</html>

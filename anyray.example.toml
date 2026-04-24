@@ -1,0 +1,57 @@
+# AnyRay Configuration Example
+
+[cluster]
+head_address = "auto"              # "auto" = local machine
+
+[nodes.keepalive]
+# Nodes that should always remain active. All min_replicas>=1 services
+# are preferentially scheduled here.
+hosts = ["192.168.1.100", "192.168.1.101"]
+
+[nodes.static]
+# Additional self-owned nodes (registered as Ray workers, not keepalive).
+# Each entry can be a string (host only) or a table with full config.
+hosts = [
+    "192.168.1.102",
+]
+
+# --- Providers (import on demand) ---
+# Each provider must point to a module implementing CloudProvider Protocol.
+# Credentials are encrypted via `anyray init`.
+
+# [providers.autodl]
+# module = "anyray.providers.backends.autodl.AutoDLProvider"
+# token_encrypted = ""
+
+# [providers.ucloud]
+# module = "anyray.providers.backends.ucloud.UCloudProvider"
+# access_key = ""
+# secret_key = ""
+
+# [providers.my_custom]
+# module = "my_company.gpu.InternalProvider"
+# api_url = "https://internal.gpu.company.com"
+
+[ray]
+dashboard_port = 8265
+metrics_export_port = 8090
+
+[scheduler]
+provider_priority = ["static", "autodl"]
+idle_timeout_s = 600
+max_daily_budget = 100.0           # CNY
+
+[security]
+api_key_enabled = true
+tls_enabled = false
+cert_dir = "~/.anyray/certs/"
+
+[audit]
+enabled = true
+retention_days = 90
+db_path = "~/.anyray/audit.db"
+
+[dashboard]
+enabled = true
+host = "0.0.0.0"
+port = 8080
